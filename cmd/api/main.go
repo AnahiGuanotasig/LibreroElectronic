@@ -1,70 +1,97 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"fmt"
+	"log"
+	"net/http"
+	"os"
+	"strings"
 	"time"
 
-	"github.com/AnahiGuanotasig/LibreroElectronic/internal/adapters"
-	"github.com/AnahiGuanotasig/LibreroElectronic/internal/config"
-	"github.com/AnahiGuanotasig/LibreroElectronic/internal/models"
-	"github.com/AnahiGuanotasig/LibreroElectronic/internal/services"
+	"github.com/AnahiGuanotasig/LibreroElectronic/controllers"
+	"github.com/AnahiGuanotasig/LibreroElectronic/models"
+	"github.com/jackc/pgx/v5/pgxpool"
+	_ "github.com/jackc/pgx/v5/stdlib"
 )
 
+func cargarEnv(ruta string) {
+	archivo, err := os.Open(ruta)
+	if err != nil {
+		return
+	}
+	defer archivo.Close()
+
+	scanner := bufio.NewScanner(archivo)
+	for scanner.Scan() {
+		linea := strings.TrimSpace(scanner.Text())
+		if linea == "" || strings.HasPrefix(linea, "#") {
+			continue
+		}
+		partes := strings.SplitN(linea, "=", 2)
+		if len(partes) == 2 {
+			clave := strings.TrimSpace(partes[0])
+			valor := strings.Trim(strings.TrimSpace(partes[1]), `"'`)
+			if os.Getenv(clave) == "" {
+				_ = os.Setenv(clave, valor)
+			}
+		}
+	}
+}
+
+func construirDSN() string {
+	if dsn := os.Getenv("DATABASE_URL"); dsn != "" {
+		return dsn
+	}
+	host := getEnvDefault("DB_HOST", "localhost")
+	port := getEnvDefault("DB_PORT", "5432")
+	user := getEnvDefault("DB_USER", "postgres")
+	pass := getEnvDefault("DB_PASSWORD", "")
+	name := getEnvDefault("DB_NAME", "postgres")
+	return fmt.Sprintf("postgres://%s:%s@%s:%s/%s?sslmode=disable", user, pass, host, port, name)
+}
+
+func getEnvDefault(clave, def string) string {
+	if v := strings.TrimSpace(os.Getenv(clave)); v != "" {
+		return v
+	}
+	return def
+}
+
 func main() {
+	cargarEnv(".env")
+
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 
-	cfg, err := config.Cargar(".env")
+	db, err := models.AbrirConexionPostgres(ctx, construirDSN())
 	if err != nil {
-		fmt.Println("Error configuracion:", err)
-		return
-	}
-
-	db, err := adapters.AbrirConexionPostgres(ctx, cfg.DSN())
-	if err != nil {
-		fmt.Println("Error conexion BD:", err)
-		return
+		log.Fatalf("Error conexion BD: %v", err)
 	}
 	defer db.Close()
 
-	repoLibros, err := adapters.NuevoRepositorioLibrosPostgres(db)
+	descargaPool, err := pgxpool.New(ctx, construirDSN())
 	if err != nil {
-		fmt.Println("Error repositorio libros:", err)
-		return
+		log.Fatalf("Error conexion BD para descargas: %v", err)
 	}
-	repoDescargas := adapters.NuevoRepositorioDescargasMemoria()
-	auditoria := adapters.NuevaAuditoriaCanal(10)
-	defer auditoria.Cerrar()
+	defer descargaPool.Close()
 
-	servicio, err := services.NuevoServicioLibrero(repoLibros, repoDescargas, auditoria)
-	if err != nil {
-		fmt.Println("Error servicio:", err)
-		return
-	}
+	libroModel := &models.LibroModel{DB: db}
+	descargaModel := &models.DescargaModel{DB: db}
 
-	libros, err := repoLibros.ListarTodos(ctx)
-	if err != nil {
-		fmt.Println("Error listando libros:", err)
-		return
-	}
+	libroCtrl := &controllers.LibroController{Libros: libroModel}
+	descargaCtrl := &controllers.DescargaController{Descargas: descargaModel}
 
-	fmt.Printf("Libros cargados desde PostgreSQL: %d\n", len(libros))
-	for _, l := range libros {
-		fmt.Printf("- [%d] %s | Autor: %s | Categoria: %s\n", l.ID, l.Titulo, l.Autor, l.Categoria)
-	}
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /libros", libroCtrl.Listar)
+	mux.HandleFunc("GET /libros/{id}", libroCtrl.ObtenerPorID)
+	mux.HandleFunc("POST /descargas", descargaCtrl.Registrar)
+	mux.HandleFunc("GET /usuarios/{id}/descargas", descargaCtrl.ListarPorUsuario)
 
-	if len(libros) > 0 {
-		usuario, err := models.NuevoUsuario(1, "Anahi", "anahi@ejemplo.com", "hash_seguro_123", models.RolLector)
-		if err != nil {
-			fmt.Println("Error usuario:", err)
-			return
-		}
-		descarga, err := servicio.DescargarLibro(ctx, usuario, libros[0].ID)
-		if err != nil {
-			fmt.Println("Error descarga:", err)
-			return
-		}
-		fmt.Printf("Descarga #%d registrada para '%s'.\n", descarga.ID, libros[0].Titulo)
+	puerto := getEnvDefault("SERVER_PORT", "8080")
+	log.Printf("Servidor API escuchando en http://localhost:%s", puerto)
+	if err := http.ListenAndServe(":"+puerto, mux); err != nil {
+		log.Fatalf("Error servidor HTTP: %v", err)
 	}
 }

@@ -6,7 +6,7 @@ import (
 	"net/http"
 	"strconv"
 
-	"github.com/AnahiGuanotasig/LibreroElectronic/internal/models"
+	"github.com/AnahiGuanotasig/LibreroElectronic/models"
 )
 
 type DescargaController struct {

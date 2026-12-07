@@ -2,10 +2,9 @@ package models
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"time"
-
-	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 type Descarga struct {
@@ -16,7 +15,7 @@ type Descarga struct {
 }
 
 type DescargaModel struct {
-	DB *pgxpool.Pool
+	DB *sql.DB
 }
 
 func (m *DescargaModel) Registrar(ctx context.Context, usuarioID, libroID int) (*Descarga, error) {
@@ -27,7 +26,7 @@ func (m *DescargaModel) Registrar(ctx context.Context, usuarioID, libroID int) (
 	`
 
 	var d Descarga
-	err := m.DB.QueryRow(ctx, query, usuarioID, libroID).Scan(
+	err := m.DB.QueryRowContext(ctx, query, usuarioID, libroID).Scan(
 		&d.ID,
 		&d.UsuarioID,
 		&d.LibroID,
@@ -48,7 +47,7 @@ func (m *DescargaModel) ListarPorUsuario(ctx context.Context, usuarioID int) ([]
 		ORDER BY fecha_descarga DESC;
 	`
 
-	rows, err := m.DB.Query(ctx, query, usuarioID)
+	rows, err := m.DB.QueryContext(ctx, query, usuarioID)
 	if err != nil {
 		return nil, fmt.Errorf("error consultando historial_descargas: %w", err)
 	}
