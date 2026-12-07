@@ -82,12 +82,22 @@ func main() {
 
 	libroCtrl := &controllers.LibroController{Libros: libroModel}
 	descargaCtrl := &controllers.DescargaController{Descargas: descargaModel}
+	categoriaModel := &models.CategoriaModel{DB: db}
+
+	categoriaCtrl := &controllers.CategoriaController{Categorias: categoriaModel}
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /libros", libroCtrl.Listar)
 	mux.HandleFunc("GET /libros/{id}", libroCtrl.ObtenerPorID)
+	mux.HandleFunc("POST /libros", libroCtrl.Crear)
+	mux.HandleFunc("PUT /libros/{id}", libroCtrl.Actualizar)
+	mux.HandleFunc("DELETE /libros/{id}", libroCtrl.Eliminar)
+	mux.HandleFunc("GET /libros/{id}/archivo", libroCtrl.DescargarArchivo)
+
 	mux.HandleFunc("POST /descargas", descargaCtrl.Registrar)
 	mux.HandleFunc("GET /usuarios/{id}/descargas", descargaCtrl.ListarPorUsuario)
+	mux.HandleFunc("GET /categorias", categoriaCtrl.Listar)
+	mux.HandleFunc("POST /categorias", categoriaCtrl.Crear)
 
 	puerto := getEnvDefault("SERVER_PORT", "8080")
 	log.Printf("Servidor API escuchando en http://localhost:%s", puerto)
