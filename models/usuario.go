@@ -1,47 +1,114 @@
 package models
 
 import (
+	"context"
+	"database/sql"
+	"errors"
 	"fmt"
 	"strings"
+	"time"
+
+	"golang.org/x/crypto/bcrypt"
+)
+
+var (
+	ErrUsuarioNoEncontrado = errors.New("usuario no encontrado")
+	ErrEmailDuplicado      = errors.New("el email ya esta registrado")
 )
 
 type Usuario struct {
-	ID           int
-	Nombre       string
-	Email        string
-	passwordHash string
-	rol          Rol
+	ID            int       `json:"id"`
+	Nombre        string    `json:"nombre"`
+	Email         string    `json:"email"`
+	PasswordHash  string    `json:"-"`
+	Rol           string    `json:"rol"`
+	FechaCreacion time.Time `json:"fecha_creacion"`
 }
 
-func NuevoUsuario(id int, nombre, email, passwordHash string, rol Rol) (*Usuario, error) {
-	u := &Usuario{
-		ID:     id,
-		Nombre: strings.TrimSpace(nombre),
-		Email:  strings.ToLower(strings.TrimSpace(email)),
-	}
-	if u.Nombre == "" || !strings.Contains(u.Email, "@") {
-		return nil, fmt.Errorf("%w: nombre o correo no validos", ErrDatoInvalido)
-	}
-	if len(strings.TrimSpace(passwordHash)) < 6 {
-		return nil, fmt.Errorf("%w: hash demasiado corto", ErrDatoInvalido)
-	}
-	if err := u.SetRol(rol); err != nil {
-		return nil, err
-	}
-	u.passwordHash = passwordHash
-	return u, nil
+type UsuarioModel struct {
+	DB *sql.DB
 }
 
-func (u *Usuario) SetRol(nuevoRol Rol) error {
-	switch nuevoRol {
-	case RolAdmin, RolLector:
-		u.rol = nuevoRol
-		return nil
-	default:
-		return fmt.Errorf("%w: rol '%s' no permitido", ErrDatoInvalido, nuevoRol)
+func (m *UsuarioModel) Crear(ctx context.Context, nombre, email, password, rol string) (*Usuario, error) {
+	hashBytes, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
+	if err != nil {
+		return nil, fmt.Errorf("error generando hash de contraseña: %w", err)
 	}
+
+	query := `
+		INSERT INTO usuarios (nombre, email, password_hash, rol)
+		VALUES ($1, $2, $3, $4)
+		RETURNING id, nombre, email, password_hash, rol, fecha_creacion;
+	`
+
+	var u Usuario
+	err = m.DB.QueryRowContext(ctx, query, nombre, email, string(hashBytes), rol).Scan(
+		&u.ID,
+		&u.Nombre,
+		&u.Email,
+		&u.PasswordHash,
+		&u.Rol,
+		&u.FechaCreacion,
+	)
+	if err != nil {
+		msg := strings.ToLower(err.Error())
+		if strings.Contains(msg, "23505") || strings.Contains(msg, "unique") {
+			return nil, ErrEmailDuplicado
+		}
+		return nil, fmt.Errorf("error creando usuario: %w", err)
+	}
+
+	return &u, nil
 }
 
-func (u *Usuario) RolActual() Rol {
-	return u.rol
+func (m *UsuarioModel) ObtenerPorEmail(ctx context.Context, email string) (*Usuario, error) {
+	query := `
+		SELECT id, nombre, email, password_hash, rol, fecha_creacion
+		FROM usuarios
+		WHERE LOWER(email) = LOWER($1);
+	`
+
+	var u Usuario
+	err := m.DB.QueryRowContext(ctx, query, email).Scan(
+		&u.ID,
+		&u.Nombre,
+		&u.Email,
+		&u.PasswordHash,
+		&u.Rol,
+		&u.FechaCreacion,
+	)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrUsuarioNoEncontrado
+		}
+		return nil, fmt.Errorf("error buscando usuario por email: %w", err)
+	}
+
+	return &u, nil
+}
+
+func (m *UsuarioModel) ObtenerPorID(ctx context.Context, id int) (*Usuario, error) {
+	query := `
+		SELECT id, nombre, email, password_hash, rol, fecha_creacion
+		FROM usuarios
+		WHERE id = $1;
+	`
+
+	var u Usuario
+	err := m.DB.QueryRowContext(ctx, query, id).Scan(
+		&u.ID,
+		&u.Nombre,
+		&u.Email,
+		&u.PasswordHash,
+		&u.Rol,
+		&u.FechaCreacion,
+	)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrUsuarioNoEncontrado
+		}
+		return nil, fmt.Errorf("error buscando usuario por id: %w", err)
+	}
+
+	return &u, nil
 }

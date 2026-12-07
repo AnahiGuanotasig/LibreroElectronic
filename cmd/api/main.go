@@ -16,28 +16,40 @@ import (
 	_ "github.com/jackc/pgx/v5/stdlib"
 )
 
-func cargarEnv(ruta string) {
-	archivo, err := os.Open(ruta)
+func cargarEnv(ruta string) error {
+	f, err := os.Open(ruta)
 	if err != nil {
-		return
+		return err
 	}
-	defer archivo.Close()
+	defer f.Close()
 
-	scanner := bufio.NewScanner(archivo)
+	scanner := bufio.NewScanner(f)
 	for scanner.Scan() {
 		linea := strings.TrimSpace(scanner.Text())
 		if linea == "" || strings.HasPrefix(linea, "#") {
 			continue
 		}
-		partes := strings.SplitN(linea, "=", 2)
-		if len(partes) == 2 {
-			clave := strings.TrimSpace(partes[0])
-			valor := strings.Trim(strings.TrimSpace(partes[1]), `"'`)
-			if os.Getenv(clave) == "" {
-				_ = os.Setenv(clave, valor)
+		linea = strings.TrimPrefix(linea, "export ")
+
+		clave, valor, ok := strings.Cut(linea, "=")
+		if !ok {
+			continue
+		}
+		clave = strings.TrimSpace(clave)
+		valor = strings.TrimSpace(valor)
+
+		if len(valor) >= 2 && ((valor[0] == '"' && valor[len(valor)-1] == '"') || (valor[0] == '\'' && valor[len(valor)-1] == '\'')) {
+			valor = valor[1 : len(valor)-1]
+		}
+
+		if os.Getenv(clave) == "" {
+			if err := os.Setenv(clave, valor); err != nil {
+				return err
 			}
 		}
 	}
+
+	return scanner.Err()
 }
 
 func construirDSN() string {
@@ -60,6 +72,9 @@ func getEnvDefault(clave, def string) string {
 }
 
 func main() {
+	if err := cargarEnv(".env"); err != nil {
+		log.Printf("Aviso: no se pudo cargar .env (%v); usando variables de entorno del sistema", err)
+	}
 	cargarEnv(".env")
 
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -83,8 +98,9 @@ func main() {
 	libroCtrl := &controllers.LibroController{Libros: libroModel}
 	descargaCtrl := &controllers.DescargaController{Descargas: descargaModel}
 	categoriaModel := &models.CategoriaModel{DB: db}
-
 	categoriaCtrl := &controllers.CategoriaController{Categorias: categoriaModel}
+	usuarioModel := &models.UsuarioModel{DB: db}
+	usuarioCtrl := controllers.NuevoUsuarioController(usuarioModel)
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /libros", libroCtrl.Listar)
@@ -96,8 +112,13 @@ func main() {
 
 	mux.HandleFunc("POST /descargas", descargaCtrl.Registrar)
 	mux.HandleFunc("GET /usuarios/{id}/descargas", descargaCtrl.ListarPorUsuario)
+
 	mux.HandleFunc("GET /categorias", categoriaCtrl.Listar)
 	mux.HandleFunc("POST /categorias", categoriaCtrl.Crear)
+
+	mux.HandleFunc("POST /usuarios", usuarioCtrl.Registrar)
+	mux.HandleFunc("POST /login", usuarioCtrl.Login)
+	mux.HandleFunc("GET /perfil", usuarioCtrl.Autenticar(usuarioCtrl.Perfil))
 
 	puerto := getEnvDefault("SERVER_PORT", "8080")
 	log.Printf("Servidor API escuchando en http://localhost:%s", puerto)
