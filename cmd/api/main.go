@@ -89,7 +89,7 @@ func main() {
 	categoriaModel := &models.CategoriaModel{DB: db}
 	usuarioModel := &models.UsuarioModel{DB: db}
 
-	libroCtrl := &controllers.LibroController{Libros: libroModel}
+	libroCtrl := &controllers.LibroController{Libros: libroModel, Descargas: descargaModel}
 	descargaCtrl := &controllers.DescargaController{Descargas: descargaModel}
 	categoriaCtrl := &controllers.CategoriaController{Categorias: categoriaModel}
 	usuarioCtrl := controllers.NuevoUsuarioController(usuarioModel)
