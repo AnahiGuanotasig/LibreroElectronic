@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Perfil - LibreroElectronic</title>
+  <style>
+    body { font-family: Arial, sans-serif; max-width: 640px; margin: 2rem auto; padding: 0 1rem; background: #0f172a; color: #e2e8f0; }
+    .card { background: #1e293b; padding: 1.5rem; border-radius: 8px; }
+    .topbar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem; }
+    a { color: #60a5fa; margin-left: 1rem; }
+    button { background: #dc2626; color: #fff; padding: 0.5rem 0.9rem; border: none; border-radius: 4px; cursor: pointer; font-weight: bold; margin-top: 0.75rem; }
+    .nombre { margin-top: 0; font-size: 1.5rem; }
+    dl { margin: 0; }
+    dl div { padding: 0.85rem 0; border-top: 1px solid #334155; }
+    dt { color: #94a3b8; font-size: 0.9rem; margin-bottom: 0.25rem; }
+    dd { margin: 0; overflow-wrap: anywhere; }
+    .rol { display: inline-block; padding: 0.25rem 0.6rem; border-radius: 999px; background: #1d4ed8; color: #dbeafe; text-transform: capitalize; }
+    .mensaje { background: #1e293b; padding: 1rem; border-radius: 8px; }
+  </style>
+</head>
+<body>
+  <div class="topbar">
+    <h1>Mi perfil</h1>
+    <nav>
+      <a href="/libros.html">Libros</a>
+    </nav>
+  </div>
+
+  <p id="mensaje" class="mensaje" role="status">Cargando perfil...</p>
+  <div class="card" id="perfilCard" hidden>
+    <h2 class="nombre" id="nombre"></h2>
+    <dl>
+      <div>
+        <dt>Correo electrónico</dt>
+        <dd id="email"></dd>
+      </div>
+      <div>
+        <dt>Rol</dt>
+        <dd><span class="rol" id="rol"></span></dd>
+      </div>
+      <div>
+        <dt>Fecha de registro</dt>
+        <dd id="fechaCreacion"></dd>
+      </div>
+    </dl>
+    <button type="button" id="btnSalir">Cerrar sesión</button>
+  </div>
+
+  <script>
+    const mensaje = document.getElementById("mensaje");
+    const perfilCard = document.getElementById("perfilCard");
+
+    async function cargarPerfil() {
+      const token = localStorage.getItem("jwt_token") || "";
+      if (!token) {
+        window.location.href = "/index.html";
+        return;
+      }
+
+      const res = await fetch("/perfil", {
+        headers: { "Authorization": `Bearer ${token}` }
+      });
+      const data = await res.json();
+
+      if (!res.ok) {
+        mensaje.textContent = data.error || "No se pudo cargar el perfil.";
+        return;
+      }
+
+      document.getElementById("nombre").textContent = data.nombre;
+      document.getElementById("email").textContent = data.email;
+      document.getElementById("rol").textContent = data.rol;
+      document.getElementById("fechaCreacion").textContent =
+        new Date(data.fecha_creacion).toLocaleDateString();
+      mensaje.hidden = true;
+      perfilCard.hidden = false;
+    }
+
+    document.getElementById("btnSalir").addEventListener("click", () => {
+      localStorage.removeItem("jwt_token");
+      window.location.href = "/index.html";
+    });
+
+    cargarPerfil();
+  </script>
+</body>
+</html>

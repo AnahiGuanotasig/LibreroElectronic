@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Registro - LibreroElectronic</title>
+  <style>
+    body { font-family: Arial, sans-serif; max-width: 480px; margin: 3rem auto; padding: 0 1rem; background: #0f172a; color: #e2e8f0; }
+    .card { background: #1e293b; padding: 1.25rem; border-radius: 8px; }
+    input, button { width: 100%; box-sizing: border-box; padding: 0.6rem; margin: 0.4rem 0; border-radius: 4px; border: 1px solid #475569; }
+    input { background: #0f172a; color: #f8fafc; }
+    button { background: #2563eb; color: #fff; font-weight: bold; cursor: pointer; }
+    button:hover { background: #1d4ed8; }
+    a { color: #60a5fa; display: inline-block; margin-top: 1rem; }
+    pre { background: #090d16; padding: 0.75rem; border-radius: 6px; overflow-x: auto; font-size: 0.85rem; }
+  </style>
+</head>
+<body>
+  <h1>Crear cuenta</h1>
+  <div class="card">
+    <form id="registroForm">
+      <input type="text" id="nombre" placeholder="Nombre" required />
+      <input type="email" id="email" placeholder="Correo" required />
+      <input type="password" id="password" placeholder="Contraseña" required />
+      <button type="submit">Registrarme</button>
+    </form>
+    <a href="/index.html">Volver al login</a>
+    <pre id="mensaje">Completa los datos.</pre>
+  </div>
+
+  <script>
+    const mensaje = document.getElementById("mensaje");
+
+    document.getElementById("registroForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const body = {
+        nombre: document.getElementById("nombre").value,
+        email: document.getElementById("email").value,
+        password: document.getElementById("password").value
+      };
+
+      const res = await fetch("/usuarios", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body)
+      });
+      const data = await res.json();
+
+      if (res.ok && data.token) {
+        localStorage.setItem("jwt_token", data.token);
+        window.location.href = "/libros.html";
+      } else {
+        mensaje.textContent = JSON.stringify(data, null, 2);
+      }
+    });
+  </script>
+</body>
+</html>
