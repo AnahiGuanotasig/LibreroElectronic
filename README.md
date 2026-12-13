@@ -31,7 +31,6 @@ Desarrollar una aplicación web que permita administrar un catálogo de libros d
 - Asociar cada libro a una categoría.
 - Consultar, visualizar, descargar y eliminar libros.
 - Abrir ventanas con la lista de usuarios registrados y el historial general de descargas.
-- Crear o actualizar libros y crear categorías mediante las rutas administrativas correspondientes.
 
 ### Autenticación y datos
 
