@@ -12,7 +12,6 @@ import (
 
 	"github.com/AnahiGuanotasig/LibreroElectronic/controllers"
 	"github.com/AnahiGuanotasig/LibreroElectronic/models"
-	"github.com/jackc/pgx/v5/pgxpool"
 	_ "github.com/jackc/pgx/v5/stdlib"
 )
 
@@ -75,7 +74,6 @@ func main() {
 	if err := cargarEnv(".env"); err != nil {
 		log.Printf("Aviso: no se pudo cargar .env (%v); usando variables de entorno del sistema", err)
 	}
-	cargarEnv(".env")
 
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
@@ -86,39 +84,37 @@ func main() {
 	}
 	defer db.Close()
 
-	descargaPool, err := pgxpool.New(ctx, construirDSN())
-	if err != nil {
-		log.Fatalf("Error conexion BD para descargas: %v", err)
-	}
-	defer descargaPool.Close()
-
 	libroModel := &models.LibroModel{DB: db}
 	descargaModel := &models.DescargaModel{DB: db}
+	categoriaModel := &models.CategoriaModel{DB: db}
+	usuarioModel := &models.UsuarioModel{DB: db}
 
 	libroCtrl := &controllers.LibroController{Libros: libroModel}
 	descargaCtrl := &controllers.DescargaController{Descargas: descargaModel}
-	categoriaModel := &models.CategoriaModel{DB: db}
 	categoriaCtrl := &controllers.CategoriaController{Categorias: categoriaModel}
-	usuarioModel := &models.UsuarioModel{DB: db}
 	usuarioCtrl := controllers.NuevoUsuarioController(usuarioModel)
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /libros", libroCtrl.Listar)
 	mux.HandleFunc("GET /libros/{id}", libroCtrl.ObtenerPorID)
-	mux.HandleFunc("POST /libros", libroCtrl.Crear)
-	mux.HandleFunc("PUT /libros/{id}", libroCtrl.Actualizar)
-	mux.HandleFunc("DELETE /libros/{id}", libroCtrl.Eliminar)
+	mux.HandleFunc("POST /libros", usuarioCtrl.RequiereRol("admin", libroCtrl.Crear))
+	mux.HandleFunc("PUT /libros/{id}", usuarioCtrl.RequiereRol("admin", libroCtrl.Actualizar))
+	mux.HandleFunc("DELETE /libros/{id}", usuarioCtrl.RequiereRol("admin", libroCtrl.Eliminar))
 	mux.HandleFunc("GET /libros/{id}/archivo", libroCtrl.DescargarArchivo)
 
 	mux.HandleFunc("POST /descargas", descargaCtrl.Registrar)
-	mux.HandleFunc("GET /usuarios/{id}/descargas", descargaCtrl.ListarPorUsuario)
+	mux.HandleFunc("GET /descargas", usuarioCtrl.RequiereRol("admin", descargaCtrl.ListarTodas))
+	mux.HandleFunc("GET /usuarios/{id}/descargas", usuarioCtrl.Autenticar(descargaCtrl.ListarPorUsuario))
 
 	mux.HandleFunc("GET /categorias", categoriaCtrl.Listar)
-	mux.HandleFunc("POST /categorias", categoriaCtrl.Crear)
+	mux.HandleFunc("POST /categorias", usuarioCtrl.RequiereRol("admin", categoriaCtrl.Crear))
 
 	mux.HandleFunc("POST /usuarios", usuarioCtrl.Registrar)
+	mux.HandleFunc("GET /usuarios", usuarioCtrl.RequiereRol("admin", usuarioCtrl.Listar))
 	mux.HandleFunc("POST /login", usuarioCtrl.Login)
 	mux.HandleFunc("GET /perfil", usuarioCtrl.Autenticar(usuarioCtrl.Perfil))
+
+	mux.Handle("/", http.FileServer(http.Dir("./web")))
 
 	puerto := getEnvDefault("SERVER_PORT", "8080")
 	log.Printf("Servidor API escuchando en http://localhost:%s", puerto)

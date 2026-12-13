@@ -57,7 +57,6 @@ type registroRequest struct {
 	Nombre   string `json:"nombre"`
 	Email    string `json:"email"`
 	Password string `json:"password"`
-	Rol      string `json:"rol"`
 }
 
 type loginRequest struct {
@@ -136,6 +135,17 @@ func (c *UsuarioController) Autenticar(next http.HandlerFunc) http.HandlerFunc {
 	}
 }
 
+func (c *UsuarioController) RequiereRol(rol string, next http.HandlerFunc) http.HandlerFunc {
+	return c.Autenticar(func(w http.ResponseWriter, r *http.Request) {
+		claims, ok := r.Context().Value(usuarioContextKey).(*UsuarioAuth)
+		if !ok || claims == nil || claims.Rol != rol {
+			escribirJSON(w, http.StatusForbidden, map[string]string{"error": "se requiere rol " + rol})
+			return
+		}
+		next(w, r)
+	})
+}
+
 func (c *UsuarioController) Registrar(w http.ResponseWriter, r *http.Request) {
 	var req registroRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -145,22 +155,13 @@ func (c *UsuarioController) Registrar(w http.ResponseWriter, r *http.Request) {
 
 	req.Nombre = strings.TrimSpace(req.Nombre)
 	req.Email = strings.TrimSpace(strings.ToLower(req.Email))
-	req.Rol = strings.TrimSpace(strings.ToLower(req.Rol))
 
 	if req.Nombre == "" || req.Email == "" || len(req.Password) < 6 {
 		escribirJSON(w, http.StatusBadRequest, map[string]string{"error": "nombre, email y password (mínimo 6 caracteres) son obligatorios"})
 		return
 	}
 
-	if req.Rol == "" {
-		req.Rol = "lector"
-	}
-	if req.Rol != "lector" && req.Rol != "admin" {
-		escribirJSON(w, http.StatusBadRequest, map[string]string{"error": "rol debe ser 'lector' o 'admin'"})
-		return
-	}
-
-	usuario, err := c.Usuarios.Crear(r.Context(), req.Nombre, req.Email, req.Password, req.Rol)
+	usuario, err := c.Usuarios.Crear(r.Context(), req.Nombre, req.Email, req.Password, "lector")
 	if err != nil {
 		if errors.Is(err, models.ErrEmailDuplicado) {
 			escribirJSON(w, http.StatusConflict, map[string]string{"error": "el email ya esta registrado"})
@@ -232,4 +233,14 @@ func (c *UsuarioController) Perfil(w http.ResponseWriter, r *http.Request) {
 	}
 
 	escribirJSON(w, http.StatusOK, usuario)
+}
+
+func (c *UsuarioController) Listar(w http.ResponseWriter, r *http.Request) {
+	usuarios, err := c.Usuarios.Listar(r.Context())
+	if err != nil {
+		escribirJSON(w, http.StatusInternalServerError, map[string]string{"error": "no se pudieron obtener los usuarios"})
+		return
+	}
+
+	escribirJSON(w, http.StatusOK, usuarios)
 }

@@ -21,7 +21,7 @@ type Libro struct {
 	ISBN             string     `json:"isbn"`
 	CategoriaID      *int       `json:"categoria_id"`
 	CategoriaNombre  *string    `json:"categoria_nombre,omitempty"`
-	RutaArchivo      string     `json:"ruta_archivo"`
+	RutaArchivo      string     `json:"-"`
 	FechaPublicacion *time.Time `json:"fecha_publicacion,omitempty"`
 }
 
@@ -79,7 +79,6 @@ func (m *LibroModel) Listar(ctx context.Context, categoriaID *int) ([]Libro, err
 			l.isbn,
 			l.categoria_id,
 			c.nombre AS categoria_nombre,
-			l.ruta_archivo,
 			l.fecha_publicacion
 		FROM libros l
 		LEFT JOIN categorias c ON c.id = l.categoria_id
@@ -102,7 +101,6 @@ func (m *LibroModel) Listar(ctx context.Context, categoriaID *int) ([]Libro, err
 			isbn             string
 			catID            sql.NullInt64
 			catNombre        sql.NullString
-			rutaArchivo      string
 			fechaPublicacion sql.NullTime
 		)
 		if err := rows.Scan(
@@ -112,12 +110,11 @@ func (m *LibroModel) Listar(ctx context.Context, categoriaID *int) ([]Libro, err
 			&isbn,
 			&catID,
 			&catNombre,
-			&rutaArchivo,
 			&fechaPublicacion,
 		); err != nil {
 			return nil, fmt.Errorf("error escaneando libro: %w", err)
 		}
-		libros = append(libros, scanLibro(id, titulo, autor, isbn, catID, catNombre, rutaArchivo, fechaPublicacion))
+		libros = append(libros, scanLibro(id, titulo, autor, isbn, catID, catNombre, "", fechaPublicacion))
 	}
 
 	return libros, rows.Err()

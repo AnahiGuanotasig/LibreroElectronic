@@ -1,11 +1,15 @@
 package controllers
 
 import (
+	"bytes"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"log"
+	"mime"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -24,6 +28,7 @@ type libroRequest struct {
 	ISBN             string  `json:"isbn"`
 	CategoriaID      *int    `json:"categoria_id"`
 	RutaArchivo      string  `json:"ruta_archivo"`
+	ArchivoBase64    string  `json:"archivo_base64"`
 	FechaPublicacion *string `json:"fecha_publicacion"`
 }
 
@@ -32,9 +37,22 @@ func parsearLibroRequest(req libroRequest) (models.CrearLibroInput, string) {
 	autor := strings.TrimSpace(req.Autor)
 	isbn := strings.TrimSpace(req.ISBN)
 	ruta := strings.TrimSpace(req.RutaArchivo)
+	if strings.TrimSpace(req.ArchivoBase64) != "" {
+		ruta = strings.TrimSpace(req.ArchivoBase64)
+	}
 
 	if titulo == "" || autor == "" || isbn == "" || ruta == "" {
-		return models.CrearLibroInput{}, "titulo, autor, isbn y ruta_archivo son obligatorios"
+		return models.CrearLibroInput{}, "titulo, autor, isbn y archivo_base64 son obligatorios"
+	}
+
+	if strings.HasPrefix(ruta, "data:") {
+		partes := strings.SplitN(ruta, ",", 2)
+		if len(partes) != 2 || partes[1] == "" {
+			return models.CrearLibroInput{}, "archivo_base64 no valido"
+		}
+		if _, err := base64.StdEncoding.DecodeString(partes[1]); err != nil {
+			return models.CrearLibroInput{}, "archivo_base64 no valido"
+		}
 	}
 
 	var fechaPtr *time.Time
@@ -195,6 +213,50 @@ func (c *LibroController) DescargarArchivo(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
+	if strings.HasPrefix(libro.RutaArchivo, "data:") {
+		partes := strings.SplitN(libro.RutaArchivo, ",", 2)
+		if len(partes) != 2 {
+			escribirJSON(w, http.StatusNotFound, map[string]string{"error": "archivo del libro no disponible"})
+			return
+		}
+
+		encabezado := strings.TrimPrefix(partes[0], "data:")
+		tipoArchivo := strings.TrimSuffix(encabezado, ";base64")
+		if tipoArchivo == "" {
+			tipoArchivo = "application/octet-stream"
+		}
+
+		contenido, err := base64.StdEncoding.DecodeString(partes[1])
+		if err != nil {
+			escribirJSON(w, http.StatusInternalServerError, map[string]string{"error": "archivo del libro dañado"})
+			return
+		}
+
+		nombreArchivo := libro.Titulo
+		if extensiones, _ := mime.ExtensionsByType(tipoArchivo); len(extensiones) > 0 {
+			nombreArchivo += extensiones[0]
+		}
+		nombreArchivo = filepath.Base(nombreArchivo)
+
+		if uidParam := r.URL.Query().Get("usuario_id"); uidParam != "" {
+			usuarioID, err := strconv.Atoi(uidParam)
+			if err == nil && usuarioID > 0 && c.Descargas != nil {
+				if _, err := c.Descargas.Registrar(r.Context(), usuarioID, libro.ID); err != nil {
+					log.Printf("no se pudo registrar descarga desde archivo: %v", err)
+				}
+			}
+		}
+
+		disposition := "attachment"
+		if r.URL.Query().Get("visualizar") == "1" {
+			disposition = "inline"
+		}
+		w.Header().Set("Content-Disposition", mime.FormatMediaType(disposition, map[string]string{"filename": nombreArchivo}))
+		w.Header().Set("Content-Type", tipoArchivo)
+		http.ServeContent(w, r, nombreArchivo, time.Time{}, bytes.NewReader(contenido))
+		return
+	}
+
 	info, err := os.Stat(libro.RutaArchivo)
 	if err != nil || info.IsDir() {
 		escribirJSON(w, http.StatusNotFound, map[string]string{"error": "archivo del libro no disponible en servidor"})
@@ -214,6 +276,10 @@ func (c *LibroController) DescargarArchivo(w http.ResponseWriter, r *http.Reques
 		}
 	}
 
-	w.Header().Set("Content-Disposition", "attachment; filename=\""+info.Name()+"\"")
+	disposition := "attachment"
+	if r.URL.Query().Get("visualizar") == "1" {
+		disposition = "inline"
+	}
+	w.Header().Set("Content-Disposition", mime.FormatMediaType(disposition, map[string]string{"filename": info.Name()}))
 	http.ServeFile(w, r, libro.RutaArchivo)
 }

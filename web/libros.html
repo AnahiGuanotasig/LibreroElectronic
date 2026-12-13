@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Libros - LibreroElectronic</title>
+  <style>
+    body { font-family: Arial, sans-serif; max-width: 1000px; margin: 2rem auto; padding: 0 1rem; background: #0f172a; color: #e2e8f0; }
+    .topbar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem; }
+    nav { display: flex; gap: 1rem; }
+    a { color: #60a5fa; }
+    button, .accion { background: #2563eb; color: #fff; padding: 0.55rem 0.9rem; border: none; border-radius: 4px; cursor: pointer; font-weight: bold; text-decoration: none; }
+    button:hover, .accion:hover { background: #1d4ed8; }
+    .controles { display: flex; justify-content: flex-end; margin-bottom: 1rem; }
+    .libros-lista { display: flex; flex-direction: column; gap: 0.75rem; }
+    .libro { display: flex; justify-content: space-between; align-items: center; gap: 1rem; background: #1e293b; padding: 1rem 1.25rem; border-radius: 8px; }
+    .libro-info { min-width: 0; }
+    .libro h2 { margin: 0 0 0.5rem; font-size: 1.2rem; }
+    .libro p { margin: 0.3rem 0; color: #cbd5e1; overflow-wrap: anywhere; }
+    .libro .autor { color: #94a3b8; }
+    .acciones { display: flex; gap: 0.6rem; flex-shrink: 0; }
+    .mensaje { background: #1e293b; padding: 1rem; border-radius: 8px; }
+    #historialDialog { width: min(620px, calc(100% - 2rem)); max-height: 80vh; overflow-y: auto; box-sizing: border-box; background: #1e293b; color: #e2e8f0; border: 1px solid #475569; border-radius: 8px; padding: 1.25rem; }
+    #historialDialog::backdrop { background: rgb(0 0 0 / 65%); }
+    .dialog-header { display: flex; justify-content: space-between; align-items: center; gap: 1rem; margin-bottom: 0.75rem; }
+    .dialog-header h2 { margin: 0; }
+    .dialog-header button { width: auto; }
+    .descarga { padding: 0.75rem 0; border-bottom: 1px solid #334155; }
+    .descarga:last-child { border-bottom: 0; }
+    .descarga p { margin: 0.25rem 0; }
+    .fecha-descarga { color: #94a3b8; font-size: 0.9rem; }
+    @media (max-width: 560px) {
+      .topbar { align-items: flex-start; flex-direction: column; }
+      .libro { align-items: flex-start; flex-direction: column; }
+    }
+  </style>
+</head>
+<body>
+  <div class="topbar">
+    <h1>Libros</h1>
+    <nav>
+      <button type="button" id="btnHistorial">Mi historial</button>
+      <a href="/perfil.html">Mi perfil</a>
+    </nav>
+  </div>
+
+  <div class="controles">
+    <button type="button" id="btnRecargar">Actualizar lista</button>
+  </div>
+  <main id="listaLibros" class="libros-lista" aria-live="polite">
+    <p class="mensaje">Cargando libros...</p>
+  </main>
+
+  <dialog id="historialDialog" aria-labelledby="tituloHistorial">
+    <div class="dialog-header">
+      <h2 id="tituloHistorial">Mi historial de descargas</h2>
+      <button type="button" id="btnCerrarHistorial">Cerrar</button>
+    </div>
+    <div id="listaHistorial">Cargando historial...</div>
+  </dialog>
+
+  <script>
+    const listaLibros = document.getElementById("listaLibros");
+    const token = localStorage.getItem("jwt_token") || "";
+    let usuarioActual = null;
+
+    async function cargarUsuarioActual() {
+      if (usuarioActual || !token) return usuarioActual;
+
+      const res = await fetch("/perfil", {
+        headers: { "Authorization": `Bearer ${token}` }
+      });
+      if (res.ok) {
+        usuarioActual = await res.json();
+      }
+      return usuarioActual;
+    }
+
+    async function cargarLibros() {
+      const res = await fetch("/libros");
+      const data = await res.json();
+      await cargarUsuarioActual();
+
+      if (!res.ok || !Array.isArray(data)) {
+        listaLibros.className = "mensaje";
+        listaLibros.textContent = data.error || "No se pudieron cargar los libros.";
+        return;
+      }
+
+      listaLibros.className = "libros-lista";
+      listaLibros.replaceChildren();
+      if (data.length === 0) {
+        listaLibros.className = "mensaje";
+        listaLibros.textContent = "No hay libros disponibles.";
+        return;
+      }
+
+      data.forEach((libro) => {
+        const tarjeta = document.createElement("article");
+        tarjeta.className = "libro";
+        const detalles = document.createElement("div");
+        detalles.className = "libro-info";
+
+        const titulo = document.createElement("h2");
+        titulo.textContent = libro.titulo;
+
+        const autor = document.createElement("p");
+        autor.className = "autor";
+        autor.textContent = `Por ${libro.autor}`;
+
+        const isbn = document.createElement("p");
+        isbn.textContent = `ISBN: ${libro.isbn}`;
+
+        detalles.append(titulo, autor, isbn);
+        if (libro.categoria_nombre) {
+          const categoria = document.createElement("p");
+          categoria.textContent = `Categoria: ${libro.categoria_nombre}`;
+          detalles.appendChild(categoria);
+        }
+        if (libro.fecha_publicacion) {
+          const fecha = document.createElement("p");
+          fecha.textContent = `Publicado: ${new Date(libro.fecha_publicacion).toLocaleDateString()}`;
+          detalles.appendChild(fecha);
+        }
+
+        const acciones = document.createElement("div");
+        acciones.className = "acciones";
+
+        const visualizar = document.createElement("a");
+        visualizar.className = "accion";
+        visualizar.href = `/libros/${libro.id}/archivo?visualizar=1`;
+        visualizar.target = "_blank";
+        visualizar.rel = "noopener";
+        visualizar.textContent = "Visualizar";
+
+        const descargar = document.createElement("a");
+        descargar.className = "accion";
+        descargar.href = `/libros/${libro.id}/archivo${usuarioActual ? `?usuario_id=${usuarioActual.id}` : ""}`;
+        descargar.textContent = "Descargar";
+
+        acciones.append(visualizar, descargar);
+        tarjeta.append(detalles, acciones);
+        listaLibros.appendChild(tarjeta);
+      });
+    }
+
+    async function cargarHistorial() {
+      const lista = document.getElementById("listaHistorial");
+      const usuario = await cargarUsuarioActual();
+      if (!usuario) {
+        lista.textContent = "Inicia sesión para consultar tu historial de descargas.";
+        return;
+      }
+
+      const res = await fetch(`/usuarios/${usuario.id}/descargas`, {
+        headers: { "Authorization": `Bearer ${token}` }
+      });
+      const historial = await res.json();
+      if (!res.ok || !Array.isArray(historial)) {
+        lista.textContent = historial.error || "No se pudo cargar el historial.";
+        return;
+      }
+
+      lista.replaceChildren();
+      if (historial.length === 0) {
+        lista.textContent = "Todavia no tienes descargas registradas.";
+        return;
+      }
+
+      historial.forEach((descarga) => {
+        const fila = document.createElement("div");
+        fila.className = "descarga";
+
+        const titulo = document.createElement("p");
+        titulo.textContent = descarga.libro_titulo || `Libro #${descarga.libro_id}`;
+
+        const fecha = document.createElement("p");
+        fecha.className = "fecha-descarga";
+        fecha.textContent = new Date(descarga.fecha_descarga).toLocaleString();
+
+        fila.append(titulo, fecha);
+        lista.appendChild(fila);
+      });
+    }
+
+    document.getElementById("btnRecargar").addEventListener("click", cargarLibros);
+    document.getElementById("btnHistorial").addEventListener("click", () => {
+      document.getElementById("historialDialog").showModal();
+      cargarHistorial();
+    });
+    document.getElementById("btnCerrarHistorial").addEventListener("click", () => {
+      document.getElementById("historialDialog").close();
+    });
+    cargarLibros();
+  </script>
+</body>
+</html>

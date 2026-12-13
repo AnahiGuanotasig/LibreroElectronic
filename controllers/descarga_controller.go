@@ -49,16 +49,36 @@ func (c *DescargaController) Registrar(w http.ResponseWriter, r *http.Request) {
 }
 
 func (c *DescargaController) ListarPorUsuario(w http.ResponseWriter, r *http.Request) {
+	claims, ok := r.Context().Value(usuarioContextKey).(*UsuarioAuth)
+	if !ok || claims == nil {
+		escribirJSON(w, http.StatusUnauthorized, map[string]string{"error": "no autorizado"})
+		return
+	}
+
 	idParam := r.PathValue("id")
 	usuarioID, err := strconv.Atoi(idParam)
 	if err != nil || usuarioID <= 0 {
 		escribirJSON(w, http.StatusBadRequest, map[string]string{"error": "id de usuario inválido"})
 		return
 	}
+	if claims.Rol != "admin" && claims.UserID != usuarioID {
+		escribirJSON(w, http.StatusForbidden, map[string]string{"error": "no puedes consultar el historial de otro usuario"})
+		return
+	}
 
 	historial, err := c.Descargas.ListarPorUsuario(r.Context(), usuarioID)
 	if err != nil {
 		escribirJSON(w, http.StatusInternalServerError, map[string]string{"error": "error al consultar historial"})
+		return
+	}
+
+	escribirJSON(w, http.StatusOK, historial)
+}
+
+func (c *DescargaController) ListarTodas(w http.ResponseWriter, r *http.Request) {
+	historial, err := c.Descargas.ListarTodas(r.Context())
+	if err != nil {
+		escribirJSON(w, http.StatusInternalServerError, map[string]string{"error": "no se pudo consultar el historial de descargas"})
 		return
 	}
 

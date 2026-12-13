@@ -112,3 +112,28 @@ func (m *UsuarioModel) ObtenerPorID(ctx context.Context, id int) (*Usuario, erro
 
 	return &u, nil
 }
+
+func (m *UsuarioModel) Listar(ctx context.Context) ([]Usuario, error) {
+	query := `
+		SELECT id, nombre, email, rol, fecha_creacion
+		FROM usuarios
+		ORDER BY fecha_creacion DESC, id DESC;
+	`
+
+	rows, err := m.DB.QueryContext(ctx, query)
+	if err != nil {
+		return nil, fmt.Errorf("error consultando usuarios: %w", err)
+	}
+	defer rows.Close()
+
+	usuarios := make([]Usuario, 0)
+	for rows.Next() {
+		var u Usuario
+		if err := rows.Scan(&u.ID, &u.Nombre, &u.Email, &u.Rol, &u.FechaCreacion); err != nil {
+			return nil, fmt.Errorf("error escaneando usuario: %w", err)
+		}
+		usuarios = append(usuarios, u)
+	}
+
+	return usuarios, rows.Err()
+}
